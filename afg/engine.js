@@ -11,7 +11,6 @@ console.log('isStart:', isStart);
 
 const CELL_SIZE = 40;
 const PLAYER_HEIGHT_CELLS = 2;
-let skipTutorial = false;
 
 let admin;
 let hp = 100;
@@ -59,9 +58,8 @@ let messageBlocking = false;
 let blockShoot = false;
 let bgm = null;
 
-// -----------------------------
-// WEAPON
-// -----------------------------
+// weapons and other shit i guess twin
+
 class Weapon {
     constructor(name, damage) {
         this.name = name;
@@ -69,8 +67,20 @@ class Weapon {
     }
 }
 
+class Food {
+    constructor(name, healing) {
+        this.name = name;
+        this.healing = healing;
+    }
+}
+
+//weapons twin
 const blank = new Weapon("nothing", 0);
 const Sword = new Weapon("Sword", 15);
+const Staff = new Weapon("Staff", 20);
+
+//nah bro this some food
+const Healing_Potion = new Food("Healing Potion" , 20)
 
 let equipped = Sword.name;
 let item1 = Sword.name;
@@ -520,6 +530,12 @@ function setCell(row, col, value, properties = {}) {
     const cell = cells[index];
     if (!cell) return;
 
+    const cellProperties = { ...properties };
+    if (cellProperties.overhead === undefined && cellProperties.isOverhead !== undefined) {
+        cellProperties.overhead = cellProperties.isOverhead;
+    }
+    delete cellProperties.isOverhead;
+
     grid[index] = {
         solid: false,
         isSign: false,
@@ -529,7 +545,7 @@ function setCell(row, col, value, properties = {}) {
         isShop: false,
         overhead: false,
         bg: (typeof value === 'string' ? value : null),
-        ...properties
+        ...cellProperties
     };
 
     if (typeof value === 'string' && value.endsWith('.png')) {
@@ -892,13 +908,13 @@ async function loadLevel(levelName) {
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
     if (levelName === 'main') {
-        rows = 15;
-        cols = 15;
+        rows = 17;
+        cols = 17;
         player.x = 5;
         player.y = 5;
         initiateGrid(rows, cols, '/afg/assets/blocks/stone.png', gridContainer);
         if (!playerElement) createPlayer(gridContainer);
-
+        setCell(8, 8, '/afg/assets/blocks/grass.png', { overhead: true });
 
     }
 
