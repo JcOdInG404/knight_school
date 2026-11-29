@@ -588,6 +588,20 @@ function setDoor2Cells(startRow, startCol, endRow, endCol, targetLevel) {
 }
 
 const structures = {
+    tree: [
+        {y: 0, x:0, value:'/afg/assets/blocks/wood.png', properties: {solid: true}},
+        {y: -1, x:0, value:'/afg/assets/blocks/wood.png', properties: {solid: true}},
+        {y: -2, x:-1, value:'/afg/assets/blocks/leaves.png', properties: {isOverhead: true}},
+        {y: -2, x:0, value:'/afg/assets/blocks/leaves.png', properties: {isOverhead: true}},
+        {y: -2, x:1, value:'/afg/assets/blocks/leaves.png', properties: {isOverhead: true}},
+        {y: -3, x:-1, value:'/afg/assets/blocks/leaves.png', properties: {isOverhead: true}},
+        {y: -3, x:0, value:'/afg/assets/blocks/leaves.png', properties: {isOverhead: true}},
+        {y: -3, x:1, value:'/afg/assets/blocks/leaves.png', properties: {isOverhead: true}},
+        {y: -4, x:-1, value:'/afg/assets/blocks/leaves.png', properties: {isOverhead: true}},
+        {y: -4, x:0, value:'/afg/assets/blocks/leaves.png', properties: {isOverhead: true}},
+        {y: -4, x:1, value:'/afg/assets/blocks/leaves.png', properties: {isOverhead: true}},
+        
+    ],
     slotMachine: [
         { y: -1, x: 0, value: '/afg/assets/blocks/slot_machinetr.png', properties: {solid: true, isShop: true, shopName: 'Gamble', shopItems: [{name: 'Yes'}]} },
         { y: -1, x: 1, value: '/afg/assets/blocks/slot_machinetl.png', properties: {solid: true, isShop: true, shopName: 'Gamble', shopItems: [{name: 'Yes'}]} },
@@ -910,12 +924,18 @@ async function loadLevel(levelName) {
     if (levelName === 'main') {
         rows = 17;
         cols = 17;
-        player.x = 5;
-        player.y = 5;
-        initiateGrid(rows, cols, '/afg/assets/blocks/stone.png', gridContainer);
+        player.x = 8;
+        player.y = 11;
+        initiateGrid(rows, cols, '/afg/assets/blocks/grass.png', gridContainer);
         if (!playerElement) createPlayer(gridContainer);
-        setCell(8, 8, '/afg/assets/blocks/grass.png', { overhead: true });
-
+        setCells(15, 6, 5, 10, '/afg/assets/blocks/modern_brick.png');
+        setCells(15, 10, 5, 10, '/afg/assets/blocks/stone.png' , {solid: true});
+        setCells(15, 6, 5, 6, '/afg/assets/blocks/stone.png' , {solid: true});
+        setCells(15, 6, 15, 10, '/afg/assets/blocks/stone.png' , {solid: true});
+        spawnStructure('tree',6,2)
+        spawnStructure('tree',12,2)
+        spawnStructure('tree',6,13)
+        spawnStructure('tree',12,13)
     }
 
     if (!cursorImage) setupCrosshair(gridContainer);
@@ -984,54 +1004,6 @@ function buyItem(name, cost, customResponse) {
         showMessage(customResponse, "white");
         closeShop();
         return;
-    }
-    if (name === 'Enter Arena') {
-        closeShop();
-        loadLevel('Arena');
-        return;
-    }
-    if (name === 'Yes') {
-        closeShop();
-        if (money < 10) { showMessage("Not enough money to gamble!", "red"); return; }
-        if (Math.random() < 0.1) {
-            money += 10; updateUI(); showMessage("You won!", "gold");
-        } else { money -= 10; updateUI(); showMessage("You lost 10 coins.", "red"); }
-        return;
-    }
-    if (name === '1 Doller' && money >= 10) {
-        money -= 9; updateUI();
-        showMessage("Cloak Man: Imagine falling for that scam! (Hahaha)", "green");
-        closeShop(); return;
-    }
-    if (name === 'Throw Coin') {
-        if (money >= cost) {
-            money -= cost;
-            if (Math.random() < 0.1) { money += 5; showMessage("✨ The Water Spirits have blessed you! +$5 ✨", "gold"); }
-            else { showMessage("You threw a coin... nothing happened.", "white"); }
-            updateUI(); closeShop();
-        } else { showMessage("Not enough money to make a wish!", "red"); }
-        return;
-    }
-    if (name === 'Add Money') {
-        closeShop();
-        setTimeout(() => openShop([{name: 'Deposit $10'},{name: 'Deposit $20'},{name: 'Deposit $50'},{name: 'Deposit $100'},{name: 'Deposit All'}], "Select Deposit Amount"), 100);
-        return;
-    }
-    if (name.startsWith('Deposit $')) {
-        const amount = parseInt(name.replace('Deposit $', ''));
-        if (money >= amount) { money -= amount; bankMoney += amount; localStorage.setItem('bankMoney', bankMoney); updateUI(); showMessage(`Deposited $${amount}.`, "green"); }
-        else { showMessage("Not enough cash!", "red"); }
-        closeShop(); return;
-    }
-    if (name === 'Deposit All') {
-        if (money > 0) { const amount = money; money = 0; bankMoney += amount; localStorage.setItem('bankMoney', bankMoney); updateUI(); showMessage(`Deposited $${amount}.`, "green"); }
-        else { showMessage("No cash to deposit!", "red"); }
-        closeShop(); return;
-    }
-    if (name === 'Take Money') {
-        if (bankMoney > 0) { const amount = bankMoney; money += amount; bankMoney = 0; localStorage.setItem('bankMoney', bankMoney); updateUI(); showMessage(`Withdrew all $${amount}.`, "green"); }
-        else { showMessage("Bank is empty!", "red"); }
-        closeShop(); return;
     }
     if (money >= cost) {
         const validFits = ["Casual", "Street Wear", "Jersey", "White Tuxedo", "Your very own cloak!!!"];

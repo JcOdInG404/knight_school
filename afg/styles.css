@@ -1,5 +1,5 @@
 body {
-  background-color: rgb(34, 183, 39);
+  background-color: rgb(32, 73, 33);
 }
 
 
@@ -92,7 +92,6 @@ body {
     box-sizing: border-box;
     width: 40px;
     height: 40px;
-    border: 1px solid rgba(0, 0, 0, 0.35);
     transition: transform 0.1s ease-in-out;
     position: relative;
     image-rendering: pixelated;
