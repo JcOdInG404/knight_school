@@ -57,6 +57,98 @@ let messageTimeoutId = null;
 let messageBlocking = false;
 let blockShoot = false;
 let bgm = null;
+let bgmContext = null;
+let bgmSource = null;
+let audioGeneration = 0;
+
+const repeat = "repeat";
+const single = "single";
+
+async function playAudio(path, mode = repeat) {
+    stopAudio();
+    const generation = audioGeneration;
+    const shouldRepeat = mode === repeat || mode === "repeat" || mode === true;
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+
+    if (!AudioContextClass) {
+        return playAudioElement(path, shouldRepeat);
+    }
+
+    const context = new AudioContextClass();
+    bgmContext = context;
+
+    try {
+        // Resume immediately while the caller's user interaction is still active.
+        const resumePromise = context.resume();
+        const response = await fetch(path);
+        if (!response.ok) throw new Error(`Could not load audio (${response.status})`);
+        const audioData = await response.arrayBuffer();
+        const buffer = await context.decodeAudioData(audioData);
+        await resumePromise;
+
+        if (generation !== audioGeneration) {
+            context.close().catch(() => {});
+            return null;
+        }
+
+        const source = context.createBufferSource();
+        source.buffer = buffer;
+        source.loop = shouldRepeat;
+        source.connect(context.destination);
+        bgmSource = source;
+        source.onended = () => {
+            if (bgmSource !== source) return;
+            bgmSource = null;
+            if (bgmContext === context) bgmContext = null;
+            context.close().catch(() => {});
+        };
+        source.start(0);
+        return source;
+    } catch (error) {
+        if (generation !== audioGeneration) return null;
+        console.warn("Seamless audio playback unavailable; using the audio element fallback:", error);
+        if (bgmContext === context) bgmContext = null;
+        context.close().catch(() => {});
+        return playAudioElement(path, shouldRepeat);
+    }
+}
+
+async function playAudioElement(path, shouldRepeat) {
+    const audio = new Audio(path);
+    audio.loop = shouldRepeat;
+    bgm = audio;
+    try {
+        await audio.play();
+    } catch (error) {
+        console.warn("Audio could not start:", error);
+    }
+    return audio;
+}
+
+function stopAudio() {
+    audioGeneration++;
+
+    if (bgmSource) {
+        try { bgmSource.stop(); } catch (_) {}
+        bgmSource.disconnect();
+        bgmSource = null;
+    }
+    if (bgm) {
+        bgm.pause();
+        bgm.currentTime = 0;
+        bgm = null;
+    }
+    if (bgmContext) {
+        const context = bgmContext;
+        bgmContext = null;
+        context.close().catch(() => {});
+    }
+}
+
+window.repeat = repeat;
+window.single = single;
+window.playAudio = playAudio;
+window.stopAudio = stopAudio;
 
 // weapons and other shit i guess twin
 
@@ -361,7 +453,7 @@ function gameLoop(timestamp) {
             initiateGrid(rows, cols, '#FF0000', gridContainer);
             if (playerElement) playerElement.style.display = 'none';
             if (cursorImage) cursorImage.style.display = 'none';
-            if (bgm) { bgm.pause(); bgm.currentTime = 0; }
+            stopAudio();
             showMessage("You died! Press R to restart.", "red", true);
         }
         if (keysPressed['r'] || keysPressed['R']) location.reload();
@@ -443,14 +535,21 @@ function initiateGrid(r, c, value, container) {
 
             if (cellData && cellData.isSign && cellData.message) {
                 if (Array.isArray(cellData.message)) {
-                    if (typeof cellData.messageIndex === 'undefined') cellData.messageIndex = 0;
-                    let msg = cellData.message[cellData.messageIndex];
+                    const dialogueState = cellData.dialogueState;
+                    const messageIndex = dialogueState
+                        ? dialogueState.index
+                        : (cellData.messageIndex ?? 0);
+                    let msg = cellData.message[messageIndex];
                     if (typeof msg === 'function') msg = msg();
                     showMessage(msg);
-                    if (cellData.isShop && cellData.messageIndex === cellData.message.length - 1) {
+                    if (cellData.isShop && messageIndex === cellData.message.length - 1) {
                         setTimeout(() => openShop(cellData.shopItems, cellData.shopName), 2000);
                     }
-                    cellData.messageIndex = (cellData.messageIndex + 1) % cellData.message.length;
+                    if (dialogueState) {
+                        dialogueState.index = (messageIndex + 1) % cellData.message.length;
+                    } else {
+                        cellData.messageIndex = (messageIndex + 1) % cellData.message.length;
+                    }
                 } else {
                     showMessage(cellData.message);
                     if (cellData.isShop) setTimeout(() => openShop(cellData.shopItems, cellData.shopName), 2000);
@@ -523,6 +622,36 @@ function startAnimationHub() {
 // =============================
 // SET / SETS
 // =============================
+function setNPCPart(row, col, imageUrl, properties = {}) {
+    if (row < 0 || row >= rows || col < 0 || col >= cols) return;
+    const index = row * cols + col;
+    const cellData = grid[index];
+    const cell = gridContainer.querySelectorAll(".grid-cell")[index];
+    if (!cellData || !cell) return;
+
+    // Keep the cell's tile/background intact; transparent sprite pixels reveal it.
+    Object.assign(cellData, properties);
+    let sprite = cell.querySelector(".npc-sprite");
+    if (!sprite) {
+        sprite = document.createElement("img");
+        sprite.className = "npc-sprite";
+        sprite.alt = "";
+        sprite.draggable = false;
+        Object.assign(sprite.style, {
+            position: "absolute",
+            inset: "0",
+            width: "100%",
+            height: "100%",
+            objectFit: "fill",
+            imageRendering: "pixelated",
+            pointerEvents: "none",
+            zIndex: "12"
+        });
+        cell.appendChild(sprite);
+    }
+    sprite.src = imageUrl;
+}
+
 function setCell(row, col, value, properties = {}) {
     if (row < 0 || row >= rows || col < 0 || col >= cols) return;
     const index = row * cols + col;
@@ -601,12 +730,6 @@ const structures = {
         {y: -4, x:0, value:'/afg/assets/blocks/leaves.png', properties: {isOverhead: true}},
         {y: -4, x:1, value:'/afg/assets/blocks/leaves.png', properties: {isOverhead: true}},
         
-    ],
-    slotMachine: [
-        { y: -1, x: 0, value: '/afg/assets/blocks/slot_machinetr.png', properties: {solid: true, isShop: true, shopName: 'Gamble', shopItems: [{name: 'Yes'}]} },
-        { y: -1, x: 1, value: '/afg/assets/blocks/slot_machinetl.png', properties: {solid: true, isShop: true, shopName: 'Gamble', shopItems: [{name: 'Yes'}]} },
-        { y: 0, x: 0, value: '/afg/assets/blocks/slot_machinedl.png', properties: {solid: true, isShop: true, shopName: 'Gamble', shopItems: [{name: 'Yes'}]} },
-        { y: 0, x: 1, value: '/afg/assets/blocks/slot_machinedr.png', properties: {solid: true, isShop: true, shopName: 'Gamble', shopItems: [{name: 'Yes'}]} }
     ]
 };
 
@@ -618,9 +741,59 @@ function spawnStructure(name, y, x) {
     });
 }
 
-// =============================
-// MESSAGE BOX
-// =============================
+function fillDialogueVariables(text) {
+    const values = {
+        username: username || "Player",
+        level: String(level)
+    };
+
+    return String(text).replace(/\{\s*([^{}]+?)\s*\}|\$([A-Za-z_][\w]*)\$/g,
+        (placeholder, curlyName, dollarName) => {
+            const key = (curlyName ?? dollarName).trim().replace(/^\$|\$$/g, "").toLowerCase();
+            return Object.prototype.hasOwnProperty.call(values, key)
+                ? values[key]
+                : placeholder;
+        }
+    );
+}
+
+async function spawnNPC(npcPath, y, x) {
+    const path = String(npcPath).replace(/^\/afg\/assets\/npcs\//, "").replace(/^\/+/, "");
+    const infoPath = path.endsWith(".json") ? path : `${path}/info.json`;
+    const folder = infoPath.split("/").slice(-2, -1)[0];
+    const infoUrl = String(npcPath).startsWith("/afg/assets/npcs/")
+        ? new URL(String(npcPath).endsWith(".json") ? npcPath : `${npcPath}/info.json`, import.meta.url)
+        : new URL(`./assets/npcs/${infoPath}`, import.meta.url);
+
+    try {
+        const response = await fetch(infoUrl);
+        if (!response.ok) throw new Error(`Could not load ${infoUrl.pathname} (${response.status})`);
+        const info = await response.json();
+        const dialogue = Array.isArray(info.dialogue)
+            ? info.dialogue.map(line => typeof line === "string" ? fillDialogueVariables(line) : line)
+            : fillDialogueVariables(info.dialogue ?? "");
+        const imageFolder = new URL(`./assets/npcs/${folder}/`, import.meta.url);
+        const upperImage = new URL(info.imageTop || info.image1 || `${folder}1.png`, imageFolder).href;
+        const lowerImage = new URL(info.imageBottom || info.image2 || `${folder}2.png`, imageFolder).href;
+        const dialogueState = { index: 0 };
+        const npcProperties = {
+            solid: true,
+            isSign: true,
+            message: dialogue,
+            dialogueState,
+            npcName: info.name || folder
+        };
+
+        // y is the NPC's bottom grid row; the first image is drawn directly above it.
+        setNPCPart(y - 1, x, upperImage, { ...npcProperties, npcPart: 'top' , isOverhead: true, isSolid: false});
+        setNPCPart(y, x, lowerImage, { ...npcProperties, npcPart: 'bottom' });
+        return info;
+    } catch (error) {
+        console.error("Could not spawn NPC:", error);
+        return null;
+    }
+}
+
 function createMessageBox() {
     if (document.getElementById('message-box')) return;
     const messageBox = document.createElement('div');
@@ -928,14 +1101,17 @@ async function loadLevel(levelName) {
         player.y = 11;
         initiateGrid(rows, cols, '/afg/assets/blocks/grass.png', gridContainer);
         if (!playerElement) createPlayer(gridContainer);
+        playAudio('/afg/assets/audio/garten.wav', repeat);
         setCells(15, 6, 5, 10, '/afg/assets/blocks/modern_brick.png');
         setCells(15, 10, 5, 10, '/afg/assets/blocks/stone.png' , {solid: true});
         setCells(15, 6, 5, 6, '/afg/assets/blocks/stone.png' , {solid: true});
         setCells(15, 6, 15, 10, '/afg/assets/blocks/stone.png' , {solid: true});
+        
         spawnStructure('tree',6,2)
         spawnStructure('tree',12,2)
         spawnStructure('tree',6,13)
         spawnStructure('tree',12,13)
+        await spawnNPC('ben', 3, 5);
     }
 
     if (!cursorImage) setupCrosshair(gridContainer);
