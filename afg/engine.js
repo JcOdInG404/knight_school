@@ -1,3 +1,4 @@
+document.body.style.backgroundColor = "rgb(32, 73, 33)";
 import { username as savedUsername, level as savedLevel } from "./ParsePlayer.js";
 
 const username = savedUsername;
@@ -1101,17 +1102,28 @@ async function loadLevel(levelName) {
         player.y = 11;
         initiateGrid(rows, cols, '/afg/assets/blocks/grass.png', gridContainer);
         if (!playerElement) createPlayer(gridContainer);
-        playAudio('/afg/assets/audio/garten.wav', repeat);
-        setCells(15, 6, 5, 10, '/afg/assets/blocks/modern_brick.png');
-        setCells(15, 10, 5, 10, '/afg/assets/blocks/stone.png' , {solid: true});
-        setCells(15, 6, 5, 6, '/afg/assets/blocks/stone.png' , {solid: true});
-        setCells(15, 6, 15, 10, '/afg/assets/blocks/stone.png' , {solid: true});
-        
+        //playAudio('/afg/assets/audio/garten.wav', repeat);
+        setCells(15, 6, 0, 10, '/afg/assets/blocks/modern_brick.png');
+        setCells(15, 10, 0, 10, '/afg/assets/blocks/stone.png');
+        setCells(15, 6, 0, 6, '/afg/assets/blocks/stone.png');
+        setCells(15, 6, 15, 10, '/afg/assets/blocks/stone.png');
         spawnStructure('tree',6,2)
         spawnStructure('tree',12,2)
         spawnStructure('tree',6,13)
         spawnStructure('tree',12,13)
         await spawnNPC('ben', 3, 5);
+
+        setDoor2Cells(-1, 0, -1, 17, 'class_area')
+    } else if (levelName === 'class_area') {
+        rows = 17;
+        cols = 17;
+        player.x = player.x;
+        player.y = 17;
+        initiateGrid(rows, cols, '/afg/assets/blocks/grass.png', gridContainer);
+        if (!playerElement) createPlayer(gridContainer);
+        setCells(3, 3, 13, 13, '/afg/assets/blocks/dirt.png');
+
+        await spawnNPC('john', 12, 6)
     }
 
     if (!cursorImage) setupCrosshair(gridContainer);
