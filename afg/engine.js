@@ -23,6 +23,7 @@ let ownedFits = ["Casual"];
 let bankMoney = parseInt(localStorage.getItem('bankMoney') || '0');
 let lastBankInterestTime = 0;
 let isDead = false;
+let gameEnded = false;
 
 let playerElement = null;
 let cursorImage = null;
@@ -366,7 +367,7 @@ function update(currentTime) {
     );
     if (exitDoor) {
         setPlayerAnimation(false);
-        loadLevel(exitDoor.targetLevel);
+        loadLevel(exitDoor.targetLevel, exitDoor.respawnY, exitDoor.respawnX);
         return;
     }
 
@@ -421,7 +422,7 @@ function update(currentTime) {
     const door = footprintCells.find(cell => cell.isDoor && cell.targetLevel);
     if (door) {
         setPlayerAnimation(false);
-        loadLevel(door.targetLevel);
+        loadLevel(door.targetLevel, door.respawnY, door.respawnX);
         return;
     }
 
@@ -443,7 +444,23 @@ function update(currentTime) {
 // =============================
 // GAME LOOP
 // =============================
+function endGame(message = "ALright game over go to bed!") {
+    if (gameEnded) return;
+    gameEnded = true;
+    stopAudio();
+    initiateGrid(rows, cols, '#ff0000ff', gridContainer);
+    if (playerElement) playerElement.style.display = 'none';
+    if (cursorImage) cursorImage.style.display = 'none';
+    showMessage(message, 'white', true);
+}
+
 function gameLoop(timestamp) {
+    if (gameEnded) {
+        if (keysPressed['r'] || keysPressed['R']) location.reload();
+        requestAnimationFrame(gameLoop);
+        return;
+    }
+
     if (hp < 1) {
         if (!isDead) {
             isDead = true;
@@ -537,6 +554,7 @@ function initiateGrid(r, c, value, container) {
             if (cellData && cellData.isSign && cellData.message) {
                 if (Array.isArray(cellData.message)) {
                     const dialogueState = cellData.dialogueState;
+                    if (dialogueState?.completed) return;
                     const messageIndex = dialogueState
                         ? dialogueState.index
                         : (cellData.messageIndex ?? 0);
@@ -547,7 +565,12 @@ function initiateGrid(r, c, value, container) {
                         setTimeout(() => openShop(cellData.shopItems, cellData.shopName), 2000);
                     }
                     if (dialogueState) {
-                        dialogueState.index = (messageIndex + 1) % cellData.message.length;
+                        if (messageIndex === cellData.message.length - 1 && dialogueState.onComplete) {
+                            dialogueState.completed = true;
+                            dialogueState.onComplete();
+                        } else {
+                            dialogueState.index = (messageIndex + 1) % cellData.message.length;
+                        }
                     } else {
                         cellData.messageIndex = (messageIndex + 1) % cellData.message.length;
                     }
@@ -701,18 +724,36 @@ function setCells(startRow, startCol, endRow, endCol, value, properties = {}) {
     }
 }
 
-function setDoor2(row, col, targetLevel) {
-    door2s.push({ row, col, targetLevel });
+function requireDoorDestination(targetLevel, respawnY, respawnX) {
+    if (typeof targetLevel !== 'string' || !targetLevel.trim()) {
+        throw new TypeError('A door target level is required.');
+    }
+    if (!Number.isInteger(respawnY) || !Number.isInteger(respawnX)) {
+        throw new TypeError(`Door to ${targetLevel} needs integer respawnY and respawnX values.`);
+    }
+    return { targetLevel, respawnY, respawnX };
 }
 
-function setDoor2Cells(startRow, startCol, endRow, endCol, targetLevel) {
+// Place the door on an existing grid tile. Coordinates are for the destination level.
+function setDoor(row, col, targetLevel, respawnY, respawnX) {
+    if (row < 0 || row >= rows || col < 0 || col >= cols) return;
+    const cell = grid[row * cols + col];
+    if (!cell) return;
+    Object.assign(cell, requireDoorDestination(targetLevel, respawnY, respawnX), { isDoor: true });
+}
+
+function setDoor2(row, col, targetLevel, respawnY, respawnX) {
+    door2s.push({ row, col, ...requireDoorDestination(targetLevel, respawnY, respawnX) });
+}
+
+function setDoor2Cells(startRow, startCol, endRow, endCol, targetLevel, respawnY, respawnX) {
     const r1 = Math.min(startRow, endRow);
     const r2 = Math.max(startRow, endRow);
     const c1 = Math.min(startCol, endCol);
     const c2 = Math.max(startCol, endCol);
     for (let row = r1; row <= r2; row++) {
         for (let col = c1; col <= c2; col++) {
-            setDoor2(row, col, targetLevel);
+            setDoor2(row, col, targetLevel, respawnY, respawnX);
         }
     }
 }
@@ -758,6 +799,39 @@ function fillDialogueVariables(text) {
     );
 }
 
+function glideNPCAndDisappear(row, col, targetRow, targetCol) {
+    const offsetX = (targetCol - col) * CELL_SIZE;
+    const offsetY = (targetRow - row) * CELL_SIZE;
+    const sprites = [row - 1, row]
+        .map(spriteRow => {
+            const index = spriteRow * cols + col;
+            const cell = gridContainer.querySelectorAll('.grid-cell')[index];
+            if (grid[index]) {
+                grid[index].isSign = false;
+                grid[index].message = null;
+                grid[index].solid = false;
+            }
+            return cell?.querySelector('.npc-sprite');
+        })
+        .filter(Boolean);
+
+    sprites.forEach(sprite => {
+        sprite.style.transition = 'transform 700ms ease-in-out';
+        requestAnimationFrame(() => {
+            sprite.style.transform = `translate(${offsetX}px, ${offsetY}px)`;
+        });
+    });
+
+    // Glide for 700 ms, wait one second, then fade away.
+    setTimeout(() => {
+        sprites.forEach(sprite => {
+            sprite.style.transition = 'opacity 250ms ease';
+            sprite.style.opacity = '0';
+        });
+        setTimeout(() => sprites.forEach(sprite => sprite.remove()), 260);
+    }, 1700);
+}
+
 async function spawnNPC(npcPath, y, x) {
     const path = String(npcPath).replace(/^\/afg\/assets\/npcs\//, "").replace(/^\/+/, "");
     const infoPath = path.endsWith(".json") ? path : `${path}/info.json`;
@@ -777,6 +851,12 @@ async function spawnNPC(npcPath, y, x) {
         const upperImage = new URL(info.imageTop || info.image1 || `${folder}1.png`, imageFolder).href;
         const lowerImage = new URL(info.imageBottom || info.image2 || `${folder}2.png`, imageFolder).href;
         const dialogueState = { index: 0 };
+        if (folder.toLowerCase() === 'john') {
+            dialogueState.onComplete = () => {
+                // John walks up the doorway and disappears into the cave.
+                glideNPCAndDisappear(y, x, 2, x);
+            };
+        }
         const npcProperties = {
             solid: true,
             isSign: true,
@@ -785,7 +865,6 @@ async function spawnNPC(npcPath, y, x) {
             npcName: info.name || folder
         };
 
-        // y is the NPC's bottom grid row; the first image is drawn directly above it.
         setNPCPart(y - 1, x, upperImage, { ...npcProperties, npcPart: 'top' , isOverhead: true, isSolid: false});
         setNPCPart(y, x, lowerImage, { ...npcProperties, npcPart: 'bottom' });
         return info;
@@ -996,14 +1075,15 @@ function shoot(row, col) {
         cell.monster.hp -= damage;
 
         if (cell.monster.hp <= 0) {
-            const reward = cell.monster.reward ?? 20;
-            showMessage(cell.monster.defeatMessage || `Monster defeated! +${reward} gold!`, "gold", true);
+            const defeatedMonster = cell.monster;
+            const reward = defeatedMonster.reward ?? 20;
             money += reward;
             updateUI();
 
-            if (cell.monster.element) cell.monster.element.remove();
+            if (defeatedMonster.element) defeatedMonster.element.remove();
             cell.monster = null;
             cell.solid = false;
+            endGame(defeatedMonster.defeatMessage || `Monster defeated! +${reward} gold! Press R to restart.`);
         } else {
             showMessage(`Hit! HP: ${cell.monster.hp}`, "orange");
         }
@@ -1018,7 +1098,7 @@ function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 async function moveMonsterTo(startRow, startCol, targetRow, targetCol, duration) {
     const startIndex = startRow * cols + startCol;
     const startCell = grid[startIndex];
-    if (!startCell || !startCell.monster) return;
+    if (!startCell || !startCell.monster) return null;
 
     const monsterData = startCell.monster;
     const visual = monsterData.element;
@@ -1054,12 +1134,13 @@ async function moveMonsterTo(startRow, startCol, targetRow, targetCol, duration)
         let currentR = startRow; let currentC = startCol;
 
         for (const step of finalPath) {
-            if (monsterData.hp <= 0) return;
+            if (monsterData.hp <= 0) return { r: currentR, c: currentC };
             if (playerOccupiesCell(step.r, step.c)) {
-                hp -= monsterData.damage;
+                hp = Math.max(0, hp - monsterData.damage);
                 updateUI();
                 showMessage(`Ouch! -${monsterData.damage} HP`, "red");
-                return;
+                await new Promise(resolve => setTimeout(resolve, 600));
+                return { r: currentR, c: currentC };
             }
             const oldIdx = currentR * cols + currentC;
             grid[oldIdx].solid = false; grid[oldIdx].monster = null;
@@ -1070,27 +1151,32 @@ async function moveMonsterTo(startRow, startCol, targetRow, targetCol, duration)
             await new Promise(r => setTimeout(r, stepDuration));
             currentR = step.r; currentC = step.c;
         }
+        return { r: currentR, c: currentC };
     }
+    return { r: startRow, c: startCol };
 }
 
 async function follow(startRow, startCol, stepSpeed = 300) {
     let r = startRow; let c = startCol;
-    while (hp > 0) {
+    while (hp > 0 && !gameEnded) {
         const idx = r * cols + c;
         const cell = grid[idx];
         if (!cell || !cell.monster || cell.monster.hp <= 0) return;
         const targetR = player.y; const targetC = player.x;
         const dist = Math.abs(targetR - r) + Math.abs(targetC - c);
         if (dist === 0) { await new Promise(res => setTimeout(res, 500)); continue; }
-        await moveMonsterTo(r, c, targetR, targetC, dist * stepSpeed);
-        r = targetR; c = targetC;
+        const position = await moveMonsterTo(r, c, targetR, targetC, dist * stepSpeed);
+        if (!position) return;
+        r = position.r;
+        c = position.c;
+        await new Promise(resolve => setTimeout(resolve, 150));
     }
 }
 
 // =============================
 // LOAD LEVEL
 // =============================
-async function loadLevel(levelName) {
+async function loadLevel(levelName, respawnY = null, respawnX = null) {
     closeShop();
     currentLevel = levelName;
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -1102,7 +1188,7 @@ async function loadLevel(levelName) {
         player.y = 11;
         initiateGrid(rows, cols, '/afg/assets/blocks/grass.png', gridContainer);
         if (!playerElement) createPlayer(gridContainer);
-        //playAudio('/afg/assets/audio/garten.wav', repeat);
+        playAudio('/afg/assets/audio/garten.wav', repeat);
         setCells(15, 6, 0, 10, '/afg/assets/blocks/modern_brick.png');
         setCells(15, 10, 0, 10, '/afg/assets/blocks/stone.png');
         setCells(15, 6, 0, 6, '/afg/assets/blocks/stone.png');
@@ -1113,17 +1199,49 @@ async function loadLevel(levelName) {
         spawnStructure('tree',12,13)
         await spawnNPC('ben', 3, 5);
 
-        setDoor2Cells(-1, 0, -1, 17, 'class_area')
+        setDoor2Cells(-1, 0, -1, 16, 'class_area', 15, 8)
     } else if (levelName === 'class_area') {
         rows = 17;
         cols = 17;
         player.x = player.x;
-        player.y = 17;
+        player.y = 15;
         initiateGrid(rows, cols, '/afg/assets/blocks/grass.png', gridContainer);
         if (!playerElement) createPlayer(gridContainer);
-        setCells(3, 3, 13, 13, '/afg/assets/blocks/dirt.png');
-
+        setCells(4, 3, 13, 13, '/afg/assets/blocks/dirt.png');
+        setCells(0, 2, 2, 7, '/afg/assets/blocks/stone.png', { solid: true });
+        setCells(2, 3, 1, 6, '#000000', {
+            solid: false,
+            isDoor: true,
+            targetLevel: 'cave',
+            respawnY: 9,
+            respawnX: 5
+        });
         await spawnNPC('john', 12, 6)
+    } else if (levelName === 'cave') {
+        rows = 11;
+        cols = 11;
+        player.x = 5;
+        player.y = 9;
+        initiateGrid(rows, cols, '#000000ff', gridContainer);
+        if (!playerElement) createPlayer(gridContainer);
+        stopAudio()
+        playAudio('/afg/assets/audio/fight.wav', repeat);
+        showMessage('John went into the cave ahead. The monster is waiting—fight it with your sword!', '#ffffff');
+
+        spawnMonster(5, 5, 50, 10, '/afg/assets/npcs/monster.png');
+        follow(5, 5);
+    }
+
+    if (respawnY !== null || respawnX !== null) {
+        const validSpawn = Number.isInteger(respawnY) && Number.isInteger(respawnX)
+            && respawnY > 0 && respawnY < rows
+            && respawnX >= 0 && respawnX < cols;
+        if (validSpawn) {
+            player.y = respawnY;
+            player.x = respawnX;
+        } else {
+            console.error(`Invalid respawn coordinates for ${levelName}:`, respawnY, respawnX);
+        }
     }
 
     if (!cursorImage) setupCrosshair(gridContainer);
