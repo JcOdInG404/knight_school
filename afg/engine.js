@@ -1,5 +1,6 @@
 document.body.style.backgroundColor = "rgb(32, 73, 33)";
 import { username as savedUsername, level as savedLevel } from "./ParsePlayer.js";
+import { openPiano } from "./piano.js";
 
 const username = savedUsername;
 const level = savedLevel;
@@ -250,7 +251,9 @@ function renderHotbar() {
 
         const iconPath = item === Sword.name
             ? '/afg/assets/sloticons/swordicon.png'
-            : null;
+            : item === Staff.name
+                ? '/afg/assets/sloticons/stafficon.png'
+                : null;
         if (iconPath) {
             const icon = document.createElement('img');
             icon.className = 'hotbar-icon';
@@ -550,6 +553,11 @@ function initiateGrid(r, c, value, container) {
             const clickedRow = Math.floor(idx / cols);
             const clickedCol = idx % cols;
             const cellData = grid[idx];
+
+            if (cellData && typeof cellData.onClick === 'function') {
+                cellData.onClick();
+                return;
+            }
 
             if (cellData && cellData.isSign && cellData.message) {
                 if (Array.isArray(cellData.message)) {
@@ -1066,8 +1074,9 @@ function shoot(row, col) {
     
 
     if (equipped === Sword.name) damage = Sword.damage;
+    else if (equipped === Staff.name) damage = Staff.damage;
 
-    if (damage > 0 && blockShoot === false) showMessage("Slice", "red");
+    if (damage > 0 && blockShoot === false) showMessage(equipped === Staff.name ? "Zap" : "Slice", equipped === Staff.name ? "#9fd3ff" : "red");
 
     if (cell && cell.monster && damage > 0) {
         if (now - (cell.monster.lastHitTime || 0) < 300) return;
@@ -1217,6 +1226,21 @@ async function loadLevel(levelName, respawnY = null, respawnX = null) {
             respawnX: 5
         });
         await spawnNPC('john', 12, 6)
+        buildMusicHallGate();
+    } else if (levelName === 'music_hall') {
+        rows = 11;
+        cols = 11;
+        player.x = 5;
+        player.y = 9;
+        initiateGrid(rows, cols, '/afg/assets/blocks/pink_tile.png', gridContainer);
+        if (!playerElement) createPlayer(gridContainer);
+        setCells(0, 0, 0, 10, '/afg/assets/blocks/brick.png', { solid: true });
+        setCells(1, 5, 10, 5, '/afg/assets/blocks/red_rug.png');
+        setCell(2, 5, '/afg/assets/blocks/chest.png', { solid: true, onClick: openStaffChest });
+        showMessage('The Music Hall. Something is waiting in the chest...');
+
+        // Walk off the bottom edge to go back outside.
+        setDoor2Cells(11, 0, 11, 10, 'class_area', 4, 12);
     } else if (levelName === 'cave') {
         rows = 11;
         cols = 11;
@@ -1249,6 +1273,78 @@ async function loadLevel(levelName, respawnY = null, respawnX = null) {
         playerElement.style.left = `${player.x * CELL_SIZE}px`;
         playerElement.style.top = `${(player.y - PLAYER_HEIGHT_CELLS + 1) * CELL_SIZE}px`;
     }
+}
+
+// =============================
+// MUSIC HALL (Rondo alla turca quest)
+// =============================
+const GATE_ROW_TOP = 1;
+const GATE_ROW_BOTTOM = 2;
+const GATE_COL = 12;
+
+function buildMusicHallGate() {
+    // Stone front of the hall, top right of the training yard.
+    setCells(0, 10, 2, 14, '/afg/assets/blocks/stone.png', { solid: true });
+    setCell(3, 14, '/afg/assets/blocks/sign.png', {
+        solid: true,
+        isSign: true,
+        message: [
+            'The Music Hall. The old knights sealed it with a song.',
+            'Only one who can play the Turkish March may enter.',
+            'Mozart wrote it. Click the door to play.'
+        ]
+    });
+
+    if (gameFlags.rondoSolved) {
+        openMusicHallGate();
+        return;
+    }
+
+    const lockedDoor = {
+        solid: true,
+        touchMessage: 'The door is sealed by music. Click it to play.',
+        onClick: () => openPiano({ title: 'The Sealed Door', onSolved: solveRondo })
+    };
+    setCell(GATE_ROW_TOP, GATE_COL, '/afg/assets/blocks/door_top.png', lockedDoor);
+    setCell(GATE_ROW_BOTTOM, GATE_COL, '/afg/assets/blocks/door_bottom.png', { ...lockedDoor });
+}
+
+function openMusicHallGate() {
+    setCells(GATE_ROW_TOP, GATE_COL, GATE_ROW_BOTTOM, GATE_COL, '#000000', {
+        solid: false,
+        isDoor: true,
+        targetLevel: 'music_hall',
+        respawnY: 9,
+        respawnX: 5
+    });
+}
+
+function solveRondo() {
+    gameFlags.rondoSolved = true;
+    openMusicHallGate();
+    showMessage('The door swings open! Mozart would be proud.', '#ffd34d');
+}
+
+function openStaffChest() {
+    if (gameFlags.staffFound) {
+        showMessage('The chest is empty.');
+        return;
+    }
+    const slots = ['item1', 'item2', 'item3', 'item4', 'item5'];
+    const items = inventoryItems();
+    const free = items.indexOf(blank.name);
+    if (free === -1) {
+        showMessage('Inventory full!', 'red');
+        return;
+    }
+    if (slots[free] === 'item1') item1 = Staff.name;
+    else if (slots[free] === 'item2') item2 = Staff.name;
+    else if (slots[free] === 'item3') item3 = Staff.name;
+    else if (slots[free] === 'item4') item4 = Staff.name;
+    else item5 = Staff.name;
+    gameFlags.staffFound = true;
+    renderHotbar();
+    showMessage(`You found Mozart's Staff! (${Staff.damage} damage) Press ${free + 1} to equip it.`, '#ffd34d');
 }
 
 // =============================
